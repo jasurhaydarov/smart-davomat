@@ -50,6 +50,10 @@ export default function SmartDavomat() {
   const [newEmployee, setNewEmployee] = useState({ name: "", position: "", fingerprintId: "" })
   const [addEmployeeDialog, setAddEmployeeDialog] = useState(false)
 
+  const [selectedMonth, setSelectedMonth] = useState<string>("")
+  const [selectedYear, setSelectedYear] = useState<string>("")
+  const [archiveData, setArchiveData] = useState<AttendanceRecord[]>([])
+
   const getCurrentTime = () => {
     return new Date().toLocaleTimeString("uz-UZ", { hour: "2-digit", minute: "2-digit" })
   }
@@ -256,6 +260,65 @@ export default function SmartDavomat() {
     }
   }
 
+  const getAvailableMonths = () => {
+    const months = new Set<string>()
+    attendanceRecords.forEach((record) => {
+      const date = new Date(record.date.split(".").reverse().join("-"))
+      const monthYear = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`
+      months.add(monthYear)
+    })
+    return Array.from(months).sort().reverse()
+  }
+
+  const getMonthName = (monthNumber: number) => {
+    const months = [
+      "Yanvar",
+      "Fevral",
+      "Mart",
+      "Aprel",
+      "May",
+      "Iyun",
+      "Iyul",
+      "Avgust",
+      "Sentabr",
+      "Oktabr",
+      "Noyabr",
+      "Dekabr",
+    ]
+    return months[monthNumber - 1]
+  }
+
+  const getArchiveStats = (month: string, year: string) => {
+    const targetMonth = Number.parseInt(month) - 1
+    const targetYear = Number.parseInt(year)
+
+    const monthlyRecords = attendanceRecords.filter((record) => {
+      const recordDate = new Date(record.date.split(".").reverse().join("-"))
+      return recordDate.getMonth() === targetMonth && recordDate.getFullYear() === targetYear
+    })
+
+    return employees.map((employee) => {
+      const employeeRecords = monthlyRecords.filter((record) => record.employeeId === employee.id)
+      const totalHours = employeeRecords.reduce((sum, record) => sum + record.hoursWorked, 0)
+      const workingDays = employeeRecords.length
+      const expectedHours = workingDays * 8.5
+      const efficiency = expectedHours > 0 ? (totalHours / expectedHours) * 100 : 0
+      const lateCount = employeeRecords.filter(
+        (record) => record.status === "late" || record.status === "very-late",
+      ).length
+
+      return {
+        employee,
+        totalHours,
+        workingDays,
+        expectedHours,
+        efficiency,
+        lateCount,
+        records: employeeRecords,
+      }
+    })
+  }
+
   return (
     <div className="min-h-screen bg-gray-50 p-4">
       <div className="max-w-7xl mx-auto">
@@ -316,10 +379,11 @@ export default function SmartDavomat() {
         </div>
 
         <Tabs defaultValue="attendance" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-4">
+          <TabsList className="grid w-full grid-cols-5">
             <TabsTrigger value="attendance">Davomat belgilash</TabsTrigger>
             <TabsTrigger value="today">Bugungi davomat</TabsTrigger>
             <TabsTrigger value="monthly">Oylik hisobot</TabsTrigger>
+            <TabsTrigger value="archive">Arxiv</TabsTrigger>
             <TabsTrigger value="employees">Xodimlar</TabsTrigger>
           </TabsList>
 
@@ -453,6 +517,207 @@ export default function SmartDavomat() {
                     )
                   })}
                 </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="archive">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Calendar className="h-5 w-5" />
+                  Arxiv - O'tgan oylar hisoboti
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="mb-6 flex gap-4 items-end">
+                  <div className="flex-1">
+                    <Label htmlFor="archive-month">Oy</Label>
+                    <select
+                      id="archive-month"
+                      value={selectedMonth}
+                      onChange={(e) => setSelectedMonth(e.target.value)}
+                      className="w-full mt-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="">Oyni tanlang</option>
+                      {Array.from({ length: 12 }, (_, i) => (
+                        <option key={i + 1} value={String(i + 1).padStart(2, "0")}>
+                          {getMonthName(i + 1)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex-1">
+                    <Label htmlFor="archive-year">Yil</Label>
+                    <select
+                      id="archive-year"
+                      value={selectedYear}
+                      onChange={(e) => setSelectedYear(e.target.value)}
+                      className="w-full mt-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="">Yilni tanlang</option>
+                      {Array.from({ length: 5 }, (_, i) => {
+                        const year = new Date().getFullYear() - i
+                        return (
+                          <option key={year} value={String(year)}>
+                            {year}
+                          </option>
+                        )
+                      })}
+                    </select>
+                  </div>
+                  <Button
+                    onClick={() => {
+                      if (selectedMonth && selectedYear) {
+                        const stats = getArchiveStats(selectedMonth, selectedYear)
+                        setArchiveData(stats.flatMap((stat) => stat.records))
+                      }
+                    }}
+                    disabled={!selectedMonth || !selectedYear}
+                  >
+                    Ko'rish
+                  </Button>
+                </div>
+
+                {selectedMonth && selectedYear && (
+                  <div className="space-y-6">
+                    <div className="bg-blue-50 p-4 rounded-lg">
+                      <h3 className="text-lg font-semibold text-blue-900 mb-2">
+                        {getMonthName(Number.parseInt(selectedMonth))} {selectedYear} - Umumiy statistika
+                      </h3>
+                      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                        <div className="text-center">
+                          <p className="text-2xl font-bold text-blue-600">
+                            {getArchiveStats(selectedMonth, selectedYear).reduce(
+                              (sum, stat) => sum + stat.workingDays,
+                              0,
+                            )}
+                          </p>
+                          <p className="text-sm text-gray-600">Jami ish kunlari</p>
+                        </div>
+                        <div className="text-center">
+                          <p className="text-2xl font-bold text-green-600">
+                            {getArchiveStats(selectedMonth, selectedYear)
+                              .reduce((sum, stat) => sum + stat.totalHours, 0)
+                              .toFixed(1)}
+                          </p>
+                          <p className="text-sm text-gray-600">Jami ishlangan soatlar</p>
+                        </div>
+                        <div className="text-center">
+                          <p className="text-2xl font-bold text-orange-600">
+                            {getArchiveStats(selectedMonth, selectedYear).reduce(
+                              (sum, stat) => sum + stat.lateCount,
+                              0,
+                            )}
+                          </p>
+                          <p className="text-sm text-gray-600">Jami kechikishlar</p>
+                        </div>
+                        <div className="text-center">
+                          <p className="text-2xl font-bold text-purple-600">
+                            {(
+                              getArchiveStats(selectedMonth, selectedYear).reduce(
+                                (sum, stat) => sum + stat.efficiency,
+                                0,
+                              ) / employees.length
+                            ).toFixed(1)}
+                            %
+                          </p>
+                          <p className="text-sm text-gray-600">O'rtacha samaradorlik</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-4">
+                      <h4 className="text-lg font-semibold">Xodimlar bo'yicha batafsil hisobot</h4>
+                      {getArchiveStats(selectedMonth, selectedYear).map((stat) => (
+                        <div key={stat.employee.id} className="p-4 border rounded-lg bg-white">
+                          <div className="flex justify-between items-start mb-4">
+                            <div>
+                              <h3 className="font-semibold text-lg">{stat.employee.name}</h3>
+                              <p className="text-sm text-gray-600">{stat.employee.position}</p>
+                            </div>
+                            <div className="text-right">
+                              <Badge
+                                variant={
+                                  stat.efficiency >= 90
+                                    ? "default"
+                                    : stat.efficiency >= 70
+                                      ? "secondary"
+                                      : "destructive"
+                                }
+                                className="text-lg px-3 py-1"
+                              >
+                                {stat.efficiency.toFixed(1)}%
+                              </Badge>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-sm mb-4">
+                            <div className="text-center p-2 bg-gray-50 rounded">
+                              <p className="text-gray-600">Ish kunlari</p>
+                              <p className="font-semibold text-lg">{stat.workingDays}</p>
+                            </div>
+                            <div className="text-center p-2 bg-green-50 rounded">
+                              <p className="text-gray-600">Ishlangan soatlar</p>
+                              <p className="font-semibold text-lg text-green-600">{stat.totalHours.toFixed(1)}</p>
+                            </div>
+                            <div className="text-center p-2 bg-blue-50 rounded">
+                              <p className="text-gray-600">Kutilgan soatlar</p>
+                              <p className="font-semibold text-lg text-blue-600">{stat.expectedHours.toFixed(1)}</p>
+                            </div>
+                            <div className="text-center p-2 bg-red-50 rounded">
+                              <p className="text-gray-600">Kechikishlar</p>
+                              <p className="font-semibold text-lg text-red-600">{stat.lateCount}</p>
+                            </div>
+                            <div className="text-center p-2 bg-yellow-50 rounded">
+                              <p className="text-gray-600">Farq</p>
+                              <p
+                                className={`font-semibold text-lg ${stat.totalHours >= stat.expectedHours ? "text-green-600" : "text-red-600"}`}
+                              >
+                                {stat.totalHours >= stat.expectedHours ? "+" : ""}
+                                {(stat.totalHours - stat.expectedHours).toFixed(1)}h
+                              </p>
+                            </div>
+                          </div>
+
+                          {stat.records.length > 0 && (
+                            <div className="mt-4">
+                              <h5 className="font-medium mb-2">Kunlik davomat:</h5>
+                              <div className="max-h-40 overflow-y-auto">
+                                <div className="space-y-1">
+                                  {stat.records.map((record) => (
+                                    <div
+                                      key={record.id}
+                                      className="flex justify-between items-center text-xs p-2 bg-gray-50 rounded"
+                                    >
+                                      <span>{record.date}</span>
+                                      <div className="flex items-center gap-2">
+                                        <Badge size="sm" className={`${getStatusColor(record.status)} text-white`}>
+                                          {getStatusText(record.status)}
+                                        </Badge>
+                                        <span>Keldi: {record.checkIn}</span>
+                                        {record.checkOut && <span>Ketdi: {record.checkOut}</span>}
+                                        <span className="font-medium">{record.hoursWorked.toFixed(1)}h</span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedMonth &&
+                  selectedYear &&
+                  getArchiveStats(selectedMonth, selectedYear).every((stat) => stat.records.length === 0) && (
+                    <div className="text-center py-8">
+                      <p className="text-gray-500">Bu oy uchun ma'lumotlar topilmadi</p>
+                    </div>
+                  )}
               </CardContent>
             </Card>
           </TabsContent>
